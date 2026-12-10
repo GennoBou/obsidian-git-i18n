@@ -31,7 +31,12 @@ import type {
     PushResult,
     Status,
 } from "../types";
-import { GitConflictError, GitOperation, NoNetworkError } from "../types";
+import {
+    GitConflictError,
+    GitOperation,
+    GitUnrelatedHistoriesError,
+    NoNetworkError,
+} from "../types";
 import { impossibleBranch, spawnAsync, splitRemoteBranch } from "../utils";
 import { AskpassServer } from "./askpassServer";
 import { GitManager } from "./gitManager";
@@ -893,10 +898,6 @@ export class SimpleGit extends GitManager {
                 if (!branchInfo.current) {
                     throw new Error("No current branch found. Cannot pull.");
                 }
-                const localCommit = await this.git.revparse([
-                    branchInfo.current,
-                ]);
-
                 if (!branchInfo.tracking) {
                     this.plugin.log(
                         this.plugin.settings.updateSubmodules
@@ -911,8 +912,14 @@ export class SimpleGit extends GitManager {
                 const upstreamCommit = await this.git.revparse([
                     branchInfo.tracking,
                 ]);
+                const localCommit = await this.git.revparse([
+                    branchInfo.current,
+                ]);
 
                 if (localCommit !== upstreamCommit) {
+                    if (await this.canSkipRebase(localCommit, upstreamCommit)) {
+                        return { status: "up-to-date" };
+                    }
                     if (
                         this.plugin.settings.syncMethod === "merge" ||
                         this.plugin.settings.syncMethod === "rebase"
@@ -947,6 +954,14 @@ export class SimpleGit extends GitManager {
                                 }
                             }
                         } catch (error) {
+                            if (
+                                error instanceof GitError &&
+                                error.message.includes(
+                                    "refusing to merge unrelated histories"
+                                )
+                            ) {
+                                throw new GitUnrelatedHistoriesError(error);
+                            }
                             await this.throwConflictError(error);
                         }
                     } else if (this.plugin.settings.syncMethod === "reset") {
@@ -1139,21 +1154,12 @@ export class SimpleGit extends GitManager {
             return;
         }
         const range = `${pushTarget.ref}..HEAD`;
-        const unpushed = parseInt(
-            (await this.git.raw(["rev-list", "--count", range])).trim(),
-            10
-        );
+        const unpushed = await this.countCommits(range);
         if (unpushed < 2) {
             return;
         }
         // Flattening a merge commit would lose its structure, so skip those.
-        const merges = parseInt(
-            (
-                await this.git.raw(["rev-list", "--merges", "--count", range])
-            ).trim(),
-            10
-        );
-        if (merges > 0) {
+        if ((await this.countCommits(range, 1, ["--merges"])) > 0) {
             return;
         }
         // Capture the current tip before rewriting so the squash commit can
@@ -1219,6 +1225,73 @@ export class SimpleGit extends GitManager {
         ]);
 
         return currentCommit !== pushedCommit;
+    }
+
+    private async canSkipRebase(
+        localCommit: string,
+        upstreamCommit: string
+    ): Promise<boolean> {
+        if (this.plugin.settings.syncMethod !== "rebase") {
+            return false;
+        }
+        if (
+            (await this.isRebaseInProgress()) ||
+            (await this.isMergeInProgress()) ||
+            (await this.gitPathExists("CHERRY_PICK_HEAD")) ||
+            (await this.gitPathExists("REVERT_HEAD")) ||
+            (await this.hasUnmergedIndex())
+        ) {
+            return false;
+        }
+        if (
+            (await this.countCommits(
+                `${localCommit}..${upstreamCommit}`,
+                1
+            )) !== 0
+        ) {
+            return false;
+        }
+        // Without --rebase-merges, rebase flattens local merge commits.
+        return (
+            (await this.countCommits(`${upstreamCommit}..${localCommit}`, 1, [
+                "--merges",
+            ])) === 0
+        );
+    }
+
+    /**
+     * Checks whether the Git index has any unmerged entries (e.g. unresolved
+     * merge or rebase conflicts) via `git ls-files -u -z`.
+     */
+    private async hasUnmergedIndex(): Promise<boolean> {
+        return (await this.git.raw(["ls-files", "-u", "-z"])).length > 0;
+    }
+
+    /**
+     * Counts commits in `range` via `git rev-list --count`, validating parsed output.
+     * Avoids `git merge-base --is-ancestor`, whose exit 1 has empty stderr and is
+     * indistinguishable from exit 0 in simple-git `raw()`.
+     */
+    private async countCommits(
+        range: string,
+        maxCount?: number,
+        extraArgs: string[] = []
+    ): Promise<number> {
+        const args = ["rev-list", "--count", ...extraArgs];
+        if (maxCount !== undefined) {
+            args.push(`--max-count=${maxCount}`);
+        }
+        args.push(range, "--");
+        const raw = (await this.git.raw(args)).trim();
+        const count = Number.parseInt(raw, 10);
+        if (
+            !Number.isSafeInteger(count) ||
+            count < 0 ||
+            String(count) !== raw
+        ) {
+            throw new Error(`Unexpected git rev-list count output: ${raw}`);
+        }
+        return count;
     }
 
     async checkRequirements(): Promise<

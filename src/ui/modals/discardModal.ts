@@ -75,12 +75,10 @@ export class DiscardModal extends Modal {
                 text: this.discardCount > 0 ? t("Discard all {count} files", { count: sum }) : t("Delete all {count} files", { count: sum }),
             });
             discardAndDelete.addEventListener("click", () => {
-                if (this.resolve) this.resolve("delete");
-                this.close();
+                this.select("delete");
             });
             discardAndDelete.addEventListener("keypress", () => {
-                if (this.resolve) this.resolve("delete");
-                this.close();
+                this.select("delete");
             });
         }
 
@@ -90,12 +88,10 @@ export class DiscardModal extends Modal {
                 text: t("Discard all {count} tracked files", { count: this.discardCount }),
             });
             discard.addEventListener("click", () => {
-                if (this.resolve) this.resolve("discard");
-                this.close();
+                this.select("discard");
             });
             discard.addEventListener("keypress", () => {
-                if (this.resolve) this.resolve("discard");
-                this.close();
+                this.select("discard");
             });
         }
 
@@ -103,17 +99,24 @@ export class DiscardModal extends Modal {
             text: t("Cancel"),
         });
         close.addEventListener("click", () => {
-            if (this.resolve) this.resolve(false);
-            return this.close();
+            this.select(false);
         });
         close.addEventListener("keypress", () => {
-            if (this.resolve) this.resolve(false);
-            return this.close();
+            this.select(false);
         });
     }
 
     onClose() {
-        const { contentEl } = this;
-        contentEl.empty();
+        const resolve = this.resolve;
+        this.resolve = null;
+        this.contentEl.empty();
+        resolve?.(false);
+    }
+
+    private select(result: DiscardResult): void {
+        const resolve = this.resolve;
+        this.resolve = null;
+        this.close();
+        resolve?.(result);
     }
 }
