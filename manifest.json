@@ -6,6 +6,6 @@
 	"description": "Integrate Git version control with automatic backup and other advanced features. (Multilingual Support)",
 	"isDesktopOnly": false,
 	"fundingUrl": "https://ko-fi.com/vinzent",
-	"version": "26.12.8",
+	"version": "26.12.10",
 	"minAppVersion": "1.13.0"
 }
