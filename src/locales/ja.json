@@ -317,5 +317,8 @@
   "Abort the rebase": "リベースを中止する",
   "To cancel the rebase and return to the original branch state, run in the same terminal:": "リベースをキャンセルして元のブランチ状態に戻すには、同じターミナルで以下を実行してください:",
   "Refresh Source Control after continuing or aborting to update the repository status.": "続行または中止の後、ソース管理を更新してリポジトリの状態を最新にしてください。",
-  "Got it": "了解"
+  "Got it": "了解",
+  "Import shell environment": "シェル環境変数をインポート",
+  "Use your shell's exported variables to find installed tools and SSH agents. Bash, Zsh, and Fish on macOS and Linux.": "シェルのエクスポート済み環境変数を使用して、インストール済みツールやSSHエージェントを検出します。macOSおよびLinuxのBash、Zsh、Fishに対応しています。",
+  "Refresh the shell environment and apply the configured variables to Git.": "シェル環境変数を再読み込みし、設定した変数をGitに適用します。"
 }

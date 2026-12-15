@@ -317,5 +317,8 @@
   "Abort the rebase": "Abort the rebase",
   "To cancel the rebase and return to the original branch state, run in the same terminal:": "To cancel the rebase and return to the original branch state, run in the same terminal:",
   "Refresh Source Control after continuing or aborting to update the repository status.": "Refresh Source Control after continuing or aborting to update the repository status.",
-  "Got it": "Got it"
+  "Got it": "Got it",
+  "Import shell environment": "Import shell environment",
+  "Use your shell's exported variables to find installed tools and SSH agents. Bash, Zsh, and Fish on macOS and Linux.": "Use your shell's exported variables to find installed tools and SSH agents. Bash, Zsh, and Fish on macOS and Linux.",
+  "Refresh the shell environment and apply the configured variables to Git.": "Refresh the shell environment and apply the configured variables to Git."
 }
