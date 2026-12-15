@@ -74,6 +74,7 @@ export default class ObsidianGit extends Plugin {
     };
     lastPulledFiles!: FileStatusResult[];
     gitReady = false;
+    private initialization?: Promise<void>;
     /**
      * Whether the Git repository is missing.
      *
@@ -513,6 +514,9 @@ export default class ObsidianGit extends Plugin {
     }
 
     unloadPlugin() {
+        // An older initialization must not restore readiness after unload or
+        // clear the promise belonging to a subsequent settings reload.
+        this.initialization = undefined;
         this.gitReady = false;
         this.repositoryMissing = false;
         this.app.workspace.trigger("obsidian-git:repository-state-changed");
@@ -523,7 +527,7 @@ export default class ObsidianGit extends Plugin {
         this.statusBar?.remove();
         this.statusBar = undefined;
         this.branchBar = undefined;
-        this.gitManager.unload();
+        this.gitManager?.unload();
         this.promiseQueue.clear();
 
         for (const interval of this.intervalsToClear) {
@@ -563,6 +567,28 @@ export default class ObsidianGit extends Plugin {
             // avoid any issues if `init` is called directly.
             return;
         }
+        if (this.initialization) return this.initialization;
+
+        // Publish the shared promise before running any initialization code.
+        const initializing: Promise<void> = Promise.resolve().then(async () => {
+            if (this.initialization !== initializing) return;
+            await this.initializePlugin({ fromReload }, initializing);
+        });
+        this.initialization = initializing;
+        try {
+            await initializing;
+        } finally {
+            if (this.initialization === initializing) {
+                this.initialization = undefined;
+            }
+        }
+    }
+
+    private async initializePlugin(
+        { fromReload }: { fromReload: boolean },
+        initializing: Promise<void>
+    ): Promise<void> {
+        const isCurrent = () => this.initialization === initializing;
         this.gitReady = false;
         this.repositoryMissing = false;
         this.app.workspace.trigger("obsidian-git:repository-state-changed");
@@ -575,14 +601,20 @@ export default class ObsidianGit extends Plugin {
         }
 
         try {
+            let manager: GitManager;
             if (this.useSimpleGit) {
-                this.gitManager = new SimpleGit(this);
-                await (this.gitManager as SimpleGit).setGitInstance();
+                const nativeManager = new SimpleGit(this);
+                manager = nativeManager;
+                this.gitManager = manager;
+                await nativeManager.setGitInstance();
             } else {
-                this.gitManager = new IsomorphicGit(this);
+                manager = new IsomorphicGit(this);
+                this.gitManager = manager;
             }
+            if (!isCurrent()) return;
 
-            const result = await this.gitManager.checkRequirements();
+            const result = await manager.checkRequirements();
+            if (!isCurrent()) return;
             this.repositoryMissing = result === "missing-repo";
             if (result === "valid") this.gitReady = true;
             this.app.workspace.trigger("obsidian-git:repository-state-changed");
@@ -618,6 +650,7 @@ export default class ObsidianGit extends Plugin {
                         );
                     }
                     await this.branchBar?.display();
+                    if (!isCurrent()) return;
 
                     this.editorIntegration.onReady();
 
@@ -654,42 +687,86 @@ export default class ObsidianGit extends Plugin {
                     );
             }
         } catch (error) {
+            if (!isCurrent()) return;
+            this.gitReady = false;
+            this.app.workspace.trigger("obsidian-git:repository-state-changed");
             this.displayError(error);
             console.error(error);
         }
     }
 
     /**
-     * Retries to call `this.init()` if necessary, otherwise returns directly
+     * Waits for ongoing initialization, or retries `init()` when Git is not ready.
      * @returns true if `this.gitManager` is ready to be used, false if not.
      */
     async isAllInitialized(): Promise<boolean> {
-        if (!this.gitReady) {
+        if (this.initialization) {
+            await this.initialization;
+        } else if (!this.gitReady) {
             await this.init({ fromReload: true });
         }
         return this.gitReady;
     }
 
     async changeGitPath(path: string): Promise<GitActionResult<void>> {
-        return runGitAction(this, async () => {
+        return this.queueGitReconfiguration(async () => {
             this.localStorage.setGitPath(path);
             await this.gitManager.updateGitPath(path || "git");
         });
     }
 
     async reloadGitManager(): Promise<GitActionResult<void>> {
-        return runGitAction(this, async () => {
-            if (!(this.gitManager instanceof SimpleGit)) {
+        return this.queueGitReconfiguration(async () => {
+            const manager = this.gitManager;
+            if (!(manager instanceof SimpleGit)) {
                 throw new Error(
                     "Reloading native Git is only supported on desktop"
                 );
             }
-            await this.gitManager.setGitInstance();
+            await manager.setGitInstance(false, true);
+        });
+    }
+
+    /** Keep command/UI readiness consistent with a Git configuration update. */
+    private async reconfigureGitManager(
+        update: () => Promise<void>
+    ): Promise<void> {
+        this.gitReady = false;
+        this.repositoryMissing = false;
+        this.app.workspace.trigger("obsidian-git:repository-state-changed");
+        try {
+            await update();
+            const result = await this.gitManager.checkRequirements();
+            this.repositoryMissing = result === "missing-repo";
+            if (result !== "valid") {
+                throw new Error(
+                    result === "missing-git"
+                        ? "Cannot run Git with the configured environment. Check Git's Advanced settings and reload."
+                        : "Cannot find a Git repository at the configured location."
+                );
+            }
+            this.gitReady = true;
+        } finally {
+            this.app.workspace.trigger("obsidian-git:repository-state-changed");
+        }
+    }
+
+    private queueGitReconfiguration(
+        update: () => Promise<void>
+    ): Promise<GitActionResult<void>> {
+        return new Promise((resolve) => {
+            this.promiseQueue.addTask(
+                () =>
+                    runGitAction(this, () =>
+                        this.reconfigureGitManager(update)
+                    ),
+                (result) => resolve(result ?? { status: "cancelled" })
+            );
         });
     }
 
     async changeBasePath(path: string): Promise<GitActionResult<void>> {
-        return runGitAction(this, async () => {
+        return this.queueGitReconfiguration(async () => {
             this.settings.basePath = path;
             await this.saveSettings();
             await this.gitManager.updateBasePath(path);

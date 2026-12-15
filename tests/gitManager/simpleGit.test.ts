@@ -1,10 +1,13 @@
 import { execFileSync } from "child_process";
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    realpathSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from "fs";
 import { tmpdir } from "os";
@@ -15,10 +18,12 @@ import {
     type SimpleGit as SimpleGitClient,
     type SimpleGitProgressEvent,
 } from "simple-git";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { GitActions } from "../../src/gitActions";
 import { GitOperation, type GitProgress } from "../../src/types";
 import { SimpleGit } from "../../src/gitManager/simpleGit";
+import * as shellEnvironment from "../../src/gitManager/shellEnvironment";
+import { AskpassServer } from "../../src/gitManager/askpassServer";
 import { withCleanup } from "../helpers/cleanup";
 import { createFakePlugin, type FakePlugin } from "../helpers/createFakePlugin";
 import { createEmptyRepo, createRepoWithOrigin } from "../helpers/gitRepo";
@@ -140,6 +145,249 @@ async function createPullConflict(repo: {
 }
 
 describe("SimpleGit.setGitInstance", () => {
+    it.skipIf(process.platform === "win32")(
+        "rejects a Git executable whose version check exits unsuccessfully",
+        async () => {
+            const { manager, plugin, repo } = withCleanup(
+                await createSimpleGitTestContext()
+            );
+            const gitPath = path.join(repo.dir, "broken-git");
+            writeFileSync(gitPath, `#!${process.execPath}\nprocess.exit(2);`, {
+                mode: 0o755,
+            });
+            plugin.localStorage.getGitPath = () => gitPath;
+            const logError = vi
+                .spyOn(console, "error")
+                .mockImplementation(() => {});
+            onTestFinished(() => logError.mockRestore());
+            await expect(manager.setGitInstance()).rejects.toThrow(
+                "Cannot run Git executable"
+            );
+            expect(() => manager.git).toThrow("Git is unavailable");
+        }
+    );
+
+    it("invalidates a partially initialized client and cleans up a failed askpass bridge", async () => {
+        const { manager, plugin, repo } = withCleanup(
+            await createSimpleGitTestContext()
+        );
+        mkdirSync(path.join(repo.repoPath, ".obsidian/plugins/obsidian-git"), {
+            recursive: true,
+        });
+        vi.stubEnv("SSH_ASKPASS", undefined);
+        const start = vi
+            .spyOn(AskpassServer.prototype, "start")
+            .mockRejectedValue(new Error("Askpass startup failed"));
+        const stop = vi.spyOn(AskpassServer.prototype, "stop");
+        onTestFinished(() => {
+            vi.unstubAllEnvs();
+            start.mockRestore();
+            stop.mockRestore();
+        });
+        plugin.localStorage.getEnvVars = () => [];
+        await expect(manager.setGitInstance()).rejects.toThrow(
+            "Askpass startup failed"
+        );
+        expect(stop).toHaveBeenCalledOnce();
+        expect(() => manager.git).toThrow("Git is unavailable");
+    });
+
+    it.skipIf(process.platform === "win32")(
+        "caches shell imports, preserves explicit overrides, and refreshes or disables on reload",
+        async () => {
+            const { manager, plugin } = withCleanup(
+                await createSimpleGitTestContext()
+            );
+            const resolver = vi
+                .spyOn(shellEnvironment, "resolveShellEnvironment")
+                .mockResolvedValue({
+                    ...process.env,
+                    GIT_AUTHOR_NAME: "Shell Author",
+                });
+            onTestFinished(() => resolver.mockRestore());
+            plugin.settings.importShellEnvironment = true;
+            const author = async () =>
+                (await manager.git.raw(["var", "GIT_AUTHOR_IDENT"])).split(
+                    " <"
+                )[0];
+            const inheritedAuthor = await author();
+            await manager.setGitInstance();
+            expect(await author()).toBe("Shell Author");
+            await manager.setGitInstance();
+            expect(resolver).toHaveBeenCalledTimes(1);
+
+            plugin.localStorage.getEnvVars = () => [
+                "SSH_ASKPASS=test",
+                "GIT_AUTHOR_NAME=Explicit Author",
+            ];
+            await manager.setGitInstance();
+            expect(await author()).toBe("Explicit Author");
+
+            plugin.localStorage.getEnvVars = () => ["SSH_ASKPASS=test"];
+            resolver.mockResolvedValue({
+                ...process.env,
+                GIT_AUTHOR_NAME: "Refreshed Author",
+            });
+            await manager.setGitInstance(false, true);
+            expect(await author()).toBe("Refreshed Author");
+            expect(resolver).toHaveBeenCalledTimes(2);
+
+            plugin.settings.importShellEnvironment = false;
+            await manager.setGitInstance(false, true);
+            expect(await author()).toBe(inheritedAuthor);
+            expect(resolver).toHaveBeenCalledTimes(2);
+        }
+    );
+
+    it.skipIf(process.platform === "win32")(
+        "reports import failure once and continues using inherited settings",
+        async () => {
+            const { manager, plugin } = withCleanup(
+                await createSimpleGitTestContext()
+            );
+            const resolver = vi
+                .spyOn(shellEnvironment, "resolveShellEnvironment")
+                .mockRejectedValue(new Error("Shell import timed out"));
+            onTestFinished(() => resolver.mockRestore());
+            plugin.settings.importShellEnvironment = true;
+            await manager.setGitInstance();
+            expect(await manager.checkRequirements()).toBe("valid");
+            const error = plugin.displayError.mock.calls[0]?.[0] as Error;
+            expect(error).toBeInstanceOf(Error);
+            expect(error.message).toContain(
+                "Using Obsidian's inherited environment"
+            );
+            await manager.setGitInstance();
+            expect(resolver).toHaveBeenCalledTimes(1);
+            expect(plugin.displayError).toHaveBeenCalledTimes(1);
+        }
+    );
+
+    it.skipIf(process.platform === "win32")(
+        "cancels shell import on unload without installing a new Git client",
+        async () => {
+            const { manager, plugin } = withCleanup(
+                await createSimpleGitTestContext()
+            );
+            const resolver = vi
+                .spyOn(shellEnvironment, "resolveShellEnvironment")
+                .mockImplementation(
+                    ({ signal }) =>
+                        new Promise((_resolve, reject) => {
+                            signal.addEventListener(
+                                "abort",
+                                () =>
+                                    reject(
+                                        new DOMException(
+                                            "Cancelled",
+                                            "AbortError"
+                                        )
+                                    ),
+                                { once: true }
+                            );
+                        })
+                );
+            onTestFinished(() => resolver.mockRestore());
+            plugin.settings.importShellEnvironment = true;
+            const initializing = manager.setGitInstance();
+            await vi.waitFor(() => expect(resolver).toHaveBeenCalledTimes(1));
+            manager.unload();
+            await initializing;
+            expect(() => manager.git).toThrow("Git is unavailable");
+            expect(plugin.displayError).not.toHaveBeenCalled();
+        }
+    );
+
+    it.skipIf(process.platform === "win32").each(["paths", "variables"])(
+        "uses configured %s for discovery, execution, requirement checks, and reload",
+        async (source) => {
+            const { manager, repo, plugin } = withCleanup(
+                await createSimpleGitTestContext()
+            );
+            const realGit = execFileSync("/bin/sh", ["-c", "command -v git"], {
+                encoding: "utf8",
+            }).trim();
+            const binPath = path.join(repo.dir, "custom bin");
+            const emptyPath = path.join(repo.dir, "empty bin");
+            const logPath = path.join(repo.dir, "git-environment.jsonl");
+            mkdirSync(binPath);
+            mkdirSync(emptyPath);
+            const gitPath = path.join(binPath, "git");
+            writeFileSync(
+                gitPath,
+                [
+                    `#!${process.execPath}`,
+                    'const { appendFileSync } = require("node:fs");',
+                    'const { spawnSync } = require("node:child_process");',
+                    `appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({`,
+                    "    args: process.argv.slice(2),",
+                    "    path: process.env.PATH,",
+                    "    socket: process.env.SSH_AUTH_SOCK,",
+                    "    bus: process.env.DBUS_SESSION_BUS_ADDRESS,",
+                    '}) + "\\n");',
+                    `const result = spawnSync(${JSON.stringify(realGit)}, process.argv.slice(2), { stdio: "inherit" });`,
+                    "process.exit(result.status ?? 1);",
+                ].join("\n")
+            );
+            chmodSync(gitPath, 0o755);
+            vi.stubEnv("PATH", emptyPath);
+            vi.stubEnv("SSH_AUTH_SOCK", "inherited.sock");
+            onTestFinished(() => {
+                vi.unstubAllEnvs();
+            });
+
+            plugin.localStorage.getPATHPaths = () =>
+                source === "paths" ? [binPath] : [];
+            const variables = [
+                "SSH_ASKPASS=obsidian-git-test-askpass",
+                "SSH_AUTH_SOCK=configured socket.sock",
+                "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus",
+            ];
+            plugin.localStorage.getEnvVars = () => [
+                ...variables,
+                ...(source === "variables" ? [`PATH=${binPath}`] : []),
+            ];
+            const readCalls = () =>
+                readFileSync(logPath, "utf8")
+                    .trim()
+                    .split("\n")
+                    .map(
+                        (line) =>
+                            JSON.parse(line) as {
+                                args: string[];
+                                path: string;
+                                socket: string;
+                                bus: string;
+                            }
+                    );
+
+            await manager.setGitInstance();
+            expect(await manager.status()).toBeDefined();
+            expect(await manager.checkRequirements()).toBe("valid");
+            const calls = readCalls();
+            expect(
+                calls.filter((call) => call.args[0] === "--version")
+            ).toHaveLength(2);
+            expect(calls.some((call) => call.args.includes("status"))).toBe(
+                true
+            );
+            for (const call of calls) {
+                expect(call.path.split(path.delimiter)[0]).toBe(binPath);
+                expect(call.socket).toBe("configured socket.sock");
+                expect(call.bus).toBe("unix:path=/run/user/1000/bus");
+            }
+            expect(process.env.PATH).toBe(emptyPath);
+            expect(process.env.SSH_AUTH_SOCK).toBe("inherited.sock");
+
+            variables.splice(1, 2);
+            await manager.setGitInstance();
+            expect(await manager.checkRequirements()).toBe("valid");
+            for (const call of readCalls().slice(calls.length)) {
+                expect(call.socket).toBe("inherited.sock");
+            }
+        }
+    );
+
     it("accepts a custom base path above the vault (#1241)", async () => {
         const { manager, repo } = withCleanup(
             await createSimpleGitTestContext({
@@ -155,7 +403,7 @@ describe("SimpleGit.setGitInstance", () => {
 
         expect(manager.absoluteRepoPath).toBe(repo.repoPath);
         expect(await manager.git.revparse("--show-toplevel")).toBe(
-            repo.repoPath
+            realpathSync(repo.repoPath)
         );
     });
 });
@@ -264,10 +512,15 @@ describe("SimpleGit inactivity timeout", () => {
 });
 
 describe("SimpleGit filesystem paths in a nested vault", () => {
-    async function createContext() {
+    async function createContext(symlinked = false) {
         return withCleanup(
             await createSimpleGitTestContext({
                 getVaultOptions: (repo) => {
+                    let repoPath = repo.repoPath;
+                    if (symlinked) {
+                        repoPath = path.join(repo.dir, "linked-worktree");
+                        symlinkSync(repo.repoPath, repoPath, "junction");
+                    }
                     repo.write("obsidian/vault/note.md", "vault\n");
                     mkdirSync(
                         path.join(
@@ -277,7 +530,7 @@ describe("SimpleGit filesystem paths in a nested vault", () => {
                         { recursive: true }
                     );
                     return {
-                        vaultPath: path.join(repo.repoPath, "obsidian/vault"),
+                        vaultPath: path.join(repoPath, "obsidian/vault"),
                     };
                 },
             })
@@ -307,8 +560,8 @@ describe("SimpleGit filesystem paths in a nested vault", () => {
         ).toBe(false);
     });
 
-    it("finds a submodule outside the vault using repository-relative paths", async () => {
-        const { repo, manager } = await createContext();
+    it("finds a submodule outside a symlinked vault using repository-relative paths", async () => {
+        const { repo, manager } = await createContext(true);
         await simpleGit({
             baseDir: repo.repoPath,
             unsafe: { allowUnsafeProtocolOverride: true },
@@ -320,10 +573,14 @@ describe("SimpleGit filesystem paths in a nested vault", () => {
             repo.remotePath,
             "submodules/example",
         ]);
+        const submodulePath = path.join(
+            repo.dir,
+            "linked-worktree/submodules/example"
+        );
         await expect(
             manager.getSubmoduleOfFile("submodules/example/note.md")
         ).resolves.toEqual({
-            submodule: path.join(repo.repoPath, "submodules/example"),
+            submodule: submodulePath,
             relativeFilepath: "note.md",
         });
         await expect(
