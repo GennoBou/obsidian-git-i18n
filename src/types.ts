@@ -28,6 +28,8 @@ export interface ObsidianGitSettings {
     autoPullOnBoot: boolean;
     /** Seconds without Git output before a desktop Git command is aborted. 0 disables the timeout. */
     gitTimeout: number;
+    /** Import the desktop shell's exported environment before running Git. */
+    importShellEnvironment: boolean;
     /** How repository-relative globs select files for automatic staging. */
     autoCommitGlobMode: AutoCommitGlobMode;
     /** Repository-relative Git globs, one per line. Manual commits are unaffected. */
@@ -342,12 +344,7 @@ export type DeleteRepositoryResult =
     { status: "deleted" } | { status: "not-found" } | { status: "cancelled" };
 
 export type CloneRepositoryResult =
-    | { status: "cloned" }
-    | {
-          status: "cancelled";
-          reason: "no-url" | "no-directory" | "safety-declined" | "no-depth";
-      }
-    | { status: "invalid"; reason: "depth" };
+    { status: "cloned" } | { status: "cancelled" };
 
 export type EditRemoteResult =
     | { status: "updated"; remote: string }
