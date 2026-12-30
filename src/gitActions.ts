@@ -1,4 +1,5 @@
 import { Errors } from "isomorphic-git";
+import { t } from "./i18n";
 import { Notice, Platform, TFile, moment } from "obsidian";
 import * as fsPromises from "fs/promises";
 import { CustomMessageModal } from "src/ui/modals/customMessageModal";
@@ -104,7 +105,7 @@ export class GitActions {
     private reportInitRepositoryResult(result: InitRepositoryResult): void {
         switch (result.status) {
             case "initialized":
-                this.plugin.displayMessage("Initialized new repo");
+                this.plugin.displayMessage(t("Initialized new repo"));
                 return;
         }
     }
@@ -119,13 +120,16 @@ export class GitActions {
                     return { status: "not-found" };
                 }
 
+                const yes = t("YES");
+                const no = t("NO");
                 const shouldDelete =
                     (await new GeneralModal(this.plugin, {
-                        options: ["NO", "YES"],
-                        placeholder:
-                            "Do you really want to delete the repository (.git directory)? This action cannot be undone.",
+                        options: [no, yes],
+                        placeholder: t(
+                            "Do you really want to delete the repository (.git directory)? This action cannot be undone."
+                        ),
                         onlySelection: true,
-                    }).openAndGetResult()) === "YES";
+                    }).openAndGetResult()) === yes;
                 if (!shouldDelete) {
                     return { status: "cancelled" };
                 }
@@ -148,11 +152,11 @@ export class GitActions {
         switch (result.status) {
             case "deleted":
                 this.plugin.displayMessage(
-                    "Successfully deleted repository. Reloading plugin..."
+                    t("Successfully deleted repository. Reloading plugin...")
                 );
                 return;
             case "not-found":
-                this.plugin.displayMessage("No repository found");
+                this.plugin.displayMessage(t("No repository found"));
                 return;
             case "cancelled":
                 return;
@@ -168,8 +172,8 @@ export class GitActions {
             actionResult.status === "success" &&
             actionResult.value.status === "cloned"
         ) {
-            this.plugin.displayMessage("Cloned new repo.");
-            this.plugin.displayMessage("Please restart Obsidian");
+            this.plugin.displayMessage(t("Cloned new repo."));
+            this.plugin.displayMessage(t("Please restart Obsidian"));
         }
         return actionResult;
     }
@@ -189,7 +193,7 @@ export class GitActions {
             );
         }
 
-        new Notice(`Cloning new repo into "${dir}"`);
+        new Notice(t('Cloning new repo into "{dir}"', { dir }));
         const oldBase = this.plugin.settings.basePath;
         const customDir = dir !== ".";
         if (customDir) {
@@ -254,7 +258,9 @@ export class GitActions {
                 const reason = result.reason;
                 switch (reason) {
                     case "too-many-changes":
-                        this.plugin.displayError("Too many changes to display");
+                        this.plugin.displayError(
+                            t("Too many changes to display")
+                        );
                         return;
                 }
             }
@@ -279,20 +285,42 @@ export class GitActions {
         switch (result.status) {
             case "updated": {
                 const totalFiles = result.files.length + result.outsideVault;
-                const outsideMessage =
-                    result.outsideVault > 0
-                        ? ` (${result.files.length} in the vault, ${result.outsideVault} outside)`
-                        : "";
-                this.plugin.displayMessage(
-                    `Pulled ${totalFiles} ${
-                        totalFiles == 1 ? "file" : "files"
-                    } from remote${outsideMessage}`
-                );
+                if (result.outsideVault > 0) {
+                    this.plugin.displayMessage(
+                        totalFiles === 1
+                            ? t(
+                                  "Pulled {count} file from remote ({inVault} in the vault, {outside} outside)",
+                                  {
+                                      count: totalFiles,
+                                      inVault: result.files.length,
+                                      outside: result.outsideVault,
+                                  }
+                              )
+                            : t(
+                                  "Pulled {count} files from remote ({inVault} in the vault, {outside} outside)",
+                                  {
+                                      count: totalFiles,
+                                      inVault: result.files.length,
+                                      outside: result.outsideVault,
+                                  }
+                              )
+                    );
+                } else {
+                    this.plugin.displayMessage(
+                        totalFiles === 1
+                            ? t("Pulled {count} file from remote", {
+                                  count: totalFiles,
+                              })
+                            : t("Pulled {count} files from remote", {
+                                  count: totalFiles,
+                              })
+                    );
+                }
                 this.plugin.lastPulledFiles = result.files;
                 return;
             }
             case "up-to-date":
-                this.plugin.displayMessage("Pull: Everything is up-to-date");
+                this.plugin.displayMessage(t("Pull: Everything is up-to-date"));
                 return;
             case "skipped": {
                 const reason = result.reason;
@@ -450,7 +478,9 @@ export class GitActions {
                 throw new GitConflictError(
                     status.conflicted,
                     new Error(
-                        "Automatic commit stopped because of unresolved conflicts"
+                        t(
+                            "Automatic commit stopped because of unresolved conflicts"
+                        )
                     )
                 );
             }
@@ -613,7 +643,10 @@ export class GitActions {
 
             if (!shExists) {
                 throw new Error(
-                    `Cannot find sh.exe at ${shPath}. Please make sure Git is properly installed.`
+                    t(
+                        "Cannot find sh.exe at {shPath}. Please make sure Git is properly installed.",
+                        { shPath }
+                    )
                 );
             }
         }
@@ -624,11 +657,15 @@ export class GitActions {
         if (res.code != 0) {
             throw new Error(
                 res.stderr ||
-                    `Commit message script exited with code ${res.code}`
+                    t("Commit message script exited with code {code}", {
+                        code: res.code,
+                    })
             );
         } else if (res.stdout.trim().length == 0) {
             this.plugin.displayMessage(
-                "Stdout from commit message script is empty. Using default message."
+                t(
+                    "Stdout from commit message script is empty. Using default message."
+                )
             );
         } else {
             cmtMessage = res.stdout;
@@ -640,9 +677,9 @@ export class GitActions {
         switch (result.status) {
             case "committed":
                 this.plugin.displayMessage(
-                    `Committed ${result.files} ${
-                        result.files == 1 ? "file" : "files"
-                    }`
+                    result.files === 1
+                        ? t("Committed {count} file", { count: result.files })
+                        : t("Committed {count} files", { count: result.files })
                 );
                 return;
             case "nothing-to-commit": {
@@ -650,11 +687,13 @@ export class GitActions {
                 switch (reason) {
                     case "nothing-staged":
                         this.plugin.displayMessage(
-                            "Nothing staged. Stage changes first or use Commit all changes."
+                            t(
+                                "Nothing staged. Stage changes first or use Commit all changes."
+                            )
                         );
                         return;
                     case "no-changes":
-                        this.plugin.displayMessage("No changes to commit");
+                        this.plugin.displayMessage(t("No changes to commit"));
                         return;
                 }
                 return;
@@ -664,12 +703,16 @@ export class GitActions {
                 switch (reason) {
                     case "merge-in-progress":
                         this.plugin.displayError(
-                            "Did not commit automatically because a merge is in progress. Commit it manually."
+                            t(
+                                "Did not commit automatically because a merge is in progress. Commit it manually."
+                            )
                         );
                         return;
                     case "rebase-in-progress":
                         this.plugin.displayError(
-                            "Did not commit automatically because a rebase is in progress. Finish it with `git rebase --continue` or cancel it with `git rebase --abort`."
+                            t(
+                                "Did not commit automatically because a rebase is in progress. Finish it with `git rebase --continue` or cancel it with `git rebase --abort`."
+                            )
                         );
                         return;
                     case "not-ready":
@@ -732,36 +775,46 @@ export class GitActions {
         switch (result.status) {
             case "pushed":
                 if (result.files === null) {
-                    this.plugin.displayMessage("Pushed to remote");
+                    this.plugin.displayMessage(t("Pushed to remote"));
                 } else {
                     this.plugin.displayMessage(
-                        `Pushed ${result.files} ${
-                            result.files == 1 ? "file" : "files"
-                        } to remote`
+                        result.files === 1
+                            ? t("Pushed {count} file to remote", {
+                                  count: result.files,
+                              })
+                            : t("Pushed {count} files to remote", {
+                                  count: result.files,
+                              })
                     );
                 }
                 return;
             case "up-to-date":
-                this.plugin.displayMessage("No commits to push");
+                this.plugin.displayMessage(t("No commits to push"));
                 return;
             case "blocked": {
                 const reason = result.reason;
                 switch (reason) {
                     case "no-branch":
                         this.plugin.displayError(
-                            "No current branch found. Cannot push."
+                            t("No current branch found. Cannot push.")
                         );
                         return;
                     case "conflicts":
                         this.plugin.displayError(
-                            `Cannot push. You have conflicts in ${
-                                result.files
-                            } ${result.files == 1 ? "file" : "files"}`
+                            result.files === 1
+                                ? t(
+                                      "Cannot push. You have conflicts in {count} file",
+                                      { count: result.files }
+                                  )
+                                : t(
+                                      "Cannot push. You have conflicts in {count} files",
+                                      { count: result.files }
+                                  )
                         );
                         return;
                     case "merge-in-progress":
                         this.plugin.displayError(
-                            "Cannot push while a merge is still in progress"
+                            t("Cannot push while a merge is still in progress")
                         );
                         return;
                 }
@@ -813,7 +866,7 @@ export class GitActions {
     private reportFetchResult(result: FetchResult): void {
         switch (result.status) {
             case "fetched":
-                this.plugin.displayMessage("Fetched from remote");
+                this.plugin.displayMessage(t("Fetched from remote"));
                 return;
             case "skipped": {
                 const reason = result.reason;
@@ -878,7 +931,7 @@ export class GitActions {
         return this.runFileStateMutation(async () => {
             if (!(this.plugin.gitManager instanceof SimpleGit)) {
                 throw new Error(
-                    "Applying a patch is only supported on desktop"
+                    t("Applying a patch is only supported on desktop")
                 );
             }
             await this.plugin.gitManager.applyPatch(patch);
@@ -907,13 +960,16 @@ export class GitActions {
     async runRawCommand(
         command: string
     ): Promise<GitActionResult<RawCommandResult>> {
-        const notice = new Notice(`Running '${command}'...`, 999_999);
+        const notice = new Notice(
+            t("Running command...#44cb84", { command }),
+            999_999
+        );
         const actionResult = await runGitAction<RawCommandResult>(
             this.plugin,
             async () => {
                 if (!(this.plugin.gitManager instanceof SimpleGit)) {
                     throw new Error(
-                        "Raw Git commands are only supported on desktop"
+                        t("Raw Git commands are only supported on desktop")
                     );
                 }
                 return {
@@ -981,7 +1037,9 @@ export class GitActions {
     private reportSwitchBranchResult(result: SwitchBranchResult): void {
         switch (result.status) {
             case "switched":
-                this.plugin.displayMessage(`Switched to ${result.branch}`);
+                this.plugin.displayMessage(
+                    t("Switched to {branch}", { branch: result.branch })
+                );
                 return;
             case "cancelled":
             case "skipped":
@@ -993,7 +1051,7 @@ export class GitActions {
         const actionResult = await this.runReadyGitAction<CreateBranchResult>(
             async () => {
                 const branch = await new GeneralModal(this.plugin, {
-                    placeholder: "Create new branch",
+                    placeholder: t("Create new branch"),
                 }).openAndGetResult();
                 if (branch === undefined) {
                     return { status: "cancelled" };
@@ -1014,7 +1072,7 @@ export class GitActions {
         switch (result.status) {
             case "created":
                 this.plugin.displayMessage(
-                    `Created new branch ${result.branch}`
+                    t("Created new branch {branch}", { branch: result.branch })
                 );
                 return;
             case "cancelled":
@@ -1032,7 +1090,7 @@ export class GitActions {
                 }
                 const branch = await new GeneralModal(this.plugin, {
                     options: branchInfo.branches,
-                    placeholder: "Delete branch",
+                    placeholder: t("Delete branch"),
                     onlySelection: true,
                 }).openAndGetResult();
                 if (branch === undefined) {
@@ -1043,13 +1101,16 @@ export class GitActions {
                 const merged =
                     await this.plugin.gitManager.branchIsMerged(branch);
                 if (!merged) {
+                    const yes = t("YES");
+                    const no = t("NO");
                     const forceAnswer = await new GeneralModal(this.plugin, {
-                        options: ["YES", "NO"],
-                        placeholder:
-                            "This branch isn't merged into HEAD. Force delete?",
+                        options: [yes, no],
+                        placeholder: t(
+                            "This branch isn't merged into HEAD. Force delete?"
+                        ),
                         onlySelection: true,
                     }).openAndGetResult();
-                    if (forceAnswer !== "YES") {
+                    if (forceAnswer !== yes) {
                         return { status: "cancelled" };
                     }
                     force = true;
@@ -1068,7 +1129,9 @@ export class GitActions {
     private reportDeleteBranchResult(result: DeleteBranchResult): void {
         switch (result.status) {
             case "deleted":
-                this.plugin.displayMessage(`Deleted branch ${result.branch}`);
+                this.plugin.displayMessage(
+                    t("Deleted branch {branch}", { branch: result.branch })
+                );
                 return;
             case "cancelled":
             case "skipped":
@@ -1099,11 +1162,13 @@ export class GitActions {
         }
         if (await this.canAutoSetupPushRemote()) {
             new Notice(
-                "Upstream branch will be created on first push. Skipping pull.\nUse set upstream branch command to set it manually if desired."
+                t(
+                    "Upstream branch will be created on first push. Skipping pull.\nUse set upstream branch command to set it manually if desired."
+                )
             );
             return false;
         }
-        new Notice("No upstream branch is set. Please select one.");
+        new Notice(t("No upstream branch is set. Please select one."));
         const result = await this.performSetUpstreamBranch();
         this.reportSetUpstreamResult(result);
         return result.status === "updated";
@@ -1121,7 +1186,7 @@ export class GitActions {
             return true;
         }
         if (!(await this.plugin.gitManager.branchInfo()).tracking) {
-            new Notice("No upstream branch is set. Please select one.");
+            new Notice(t("No upstream branch is set. Please select one."));
             const result = await this.performSetUpstreamBranch();
             this.reportSetUpstreamResult(result);
             return result.status === "updated";
@@ -1155,12 +1220,14 @@ export class GitActions {
         switch (result.status) {
             case "updated":
                 this.plugin.displayMessage(
-                    `Set upstream branch to ${result.branch}`
+                    t("Set upstream branch to {branch}", {
+                        branch: result.branch,
+                    })
                 );
                 return;
             case "cancelled":
                 this.plugin.displayError(
-                    "Aborted. No upstream-branch is set!",
+                    t("Aborted. No upstream-branch is set!"),
                     10000
                 );
                 return;
@@ -1264,8 +1331,8 @@ export class GitActions {
                 if (!showSuccess || result.target === "file") return;
                 this.plugin.displayMessage(
                     result.target === "all"
-                        ? "Discarded all files."
-                        : "Discarded all changes in tracked files."
+                        ? t("Discarded all files.")
+                        : t("Discarded all changes in tracked files.")
                 );
                 return;
             case "cancelled":
@@ -1290,8 +1357,9 @@ export class GitActions {
         const remotes = await this.plugin.gitManager.getRemotes();
         const remoteName = await new GeneralModal(this.plugin, {
             options: remotes,
-            placeholder:
-                "Select or create a new remote by typing its name and selecting it",
+            placeholder: t(
+                "Select or create a new remote by typing its name and selecting it"
+            ),
         }).openAndGetResult();
         if (!remoteName) {
             return { status: "cancelled" };
@@ -1300,7 +1368,7 @@ export class GitActions {
         const oldUrl = await this.plugin.gitManager.getRemoteUrl(remoteName);
         const remoteURL = await new GeneralModal(this.plugin, {
             initialValue: oldUrl,
-            placeholder: "Enter remote URL",
+            placeholder: t("Enter remote URL"),
         }).openAndGetResult();
         if (!remoteURL) {
             return { status: "cancelled" };
@@ -1337,21 +1405,23 @@ export class GitActions {
 
         const nameModal = new GeneralModal(this.plugin, {
             options: remotes,
-            placeholder:
-                "Select or create a new remote by typing its name and selecting it",
+            placeholder: t(
+                "Select or create a new remote by typing its name and selecting it"
+            ),
         });
         const remoteName =
             selectedRemote ?? (await nameModal.openAndGetResult());
 
         if (remoteName) {
-            this.plugin.displayMessage("Fetching remote branches");
+            this.plugin.displayMessage(t("Fetching remote branches"));
             await this.plugin.gitManager.fetch(remoteName);
             const branches =
                 await this.plugin.gitManager.getRemoteBranches(remoteName);
             const branchModal = new GeneralModal(this.plugin, {
                 options: branches,
-                placeholder:
-                    "Select or create a new remote branch by typing its name and selecting it",
+                placeholder: t(
+                    "Select or create a new remote branch by typing its name and selecting it"
+                ),
             });
             const branch = await branchModal.openAndGetResult();
             if (branch == undefined) return undefined;
@@ -1370,7 +1440,7 @@ export class GitActions {
                 const remotes = await this.plugin.gitManager.getRemotes();
                 const remoteName = await new GeneralModal(this.plugin, {
                     options: remotes,
-                    placeholder: "Select a remote",
+                    placeholder: t("Select a remote"),
                 }).openAndGetResult();
                 if (!remoteName) {
                     return { status: "cancelled" };

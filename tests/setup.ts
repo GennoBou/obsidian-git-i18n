@@ -68,7 +68,10 @@ if (!Math.clamp) {
 
 Object.defineProperty(globalThis, "localStorage", {
     configurable: true,
-    value: { debug: "-simple-git" },
+    value: {
+        debug: "-simple-git",
+        getItem: (key: string) => (key === "language" ? "en" : null),
+    },
 });
 
 Object.defineProperty(globalThis, "activeWindow", {

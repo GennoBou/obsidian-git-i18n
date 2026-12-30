@@ -148,6 +148,7 @@ function interpolate(
 /**
  * Translate a message by original English text
  * Fallback chain: Custom Locale -> Built-in Locale -> Built-in 'en' -> Raw Key
+ * (Includes automatic whitespace normalization fallback to absorb newline differences)
  */
 export function t(
     key: string,
@@ -156,30 +157,81 @@ export function t(
 ): string {
     const locale = (forcedLocale || getObsidianLocale()).toLowerCase();
     const shortLocale = locale.split("-")[0] || locale;
+    const normKey =
+        key.includes("\n") || key.includes("\r") || key.includes("  ")
+            ? key.replace(/\s+/g, " ").trim()
+            : undefined;
+
+    const lookup = (
+        dictMap: Record<string, TranslationDict> | undefined
+    ): string | undefined => {
+        if (!dictMap) return undefined;
+        const target = dictMap[locale] || dictMap[shortLocale];
+        if (!target) return undefined;
+        if (target[key] !== undefined) return target[key];
+        if (normKey && target[normKey] !== undefined) return target[normKey];
+        return undefined;
+    };
 
     // 1. Look in custom translations
-    if (customTranslations[locale]?.[key]) {
-        return interpolate(customTranslations[locale][key], params);
-    }
-    if (customTranslations[shortLocale]?.[key]) {
-        return interpolate(customTranslations[shortLocale][key], params);
+    const customResult = lookup(customTranslations);
+    if (customResult !== undefined) {
+        return interpolate(customResult, params);
     }
 
     // 2. Look in built-in translations
-    if (builtinTranslations[locale]?.[key]) {
-        return interpolate(builtinTranslations[locale][key], params);
-    }
-    if (builtinTranslations[shortLocale]?.[key]) {
-        return interpolate(builtinTranslations[shortLocale][key], params);
+    const builtinResult = lookup(builtinTranslations);
+    if (builtinResult !== undefined) {
+        return interpolate(builtinResult, params);
     }
 
     // 3. Fallback to built-in 'en' dictionary
-    if (builtinTranslations.en?.[key]) {
-        return interpolate(builtinTranslations.en[key], params);
+    if (builtinTranslations.en) {
+        if (builtinTranslations.en[key] !== undefined) {
+            return interpolate(builtinTranslations.en[key], params);
+        }
+        if (normKey && builtinTranslations.en[normKey] !== undefined) {
+            return interpolate(builtinTranslations.en[normKey], params);
+        }
     }
 
     // 4. Return raw key with interpolation
     return interpolate(key, params);
+}
+
+/**
+ * DOM-aware translation helper that safely interpolates HTMLElement, DocumentFragment, and strings.
+ * Solves the sentence fragmentation / word order issue for rich text descriptions.
+ */
+export function tDom(
+    key: string,
+    nodes?: Record<string, Node | string | number>,
+    forcedLocale?: string
+): DocumentFragment {
+    const text = t(key, undefined, forcedLocale);
+    const fragment = document.createDocumentFragment();
+
+    if (!nodes) {
+        fragment.append(document.createTextNode(text));
+        return fragment;
+    }
+
+    const parts = text.split(/(\{[\w-]+\})/g);
+    for (const part of parts) {
+        const match = /^\{([\w-]+)\}$/.exec(part);
+        const nodeKey = match?.[1];
+        if (nodeKey && Object.prototype.hasOwnProperty.call(nodes, nodeKey)) {
+            const node = nodes[nodeKey];
+            if (node instanceof Node) {
+                fragment.append(node);
+            } else if (node !== undefined && node !== null) {
+                fragment.append(document.createTextNode(String(node)));
+            }
+        } else if (part.length > 0) {
+            fragment.append(document.createTextNode(part));
+        }
+    }
+    return fragment;
 }
 
 export default t;

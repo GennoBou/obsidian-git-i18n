@@ -97,7 +97,7 @@
                 {#if diff.status !== "D" && !diff.binary && !fileIsBinary(diff.path)}
                     <div
                         data-icon="file-clock"
-                        aria-label="Open file at this commit"
+                        aria-label={t("Open file at this commit")}
                         bind:this={buttons[1]}
                         onauxclick={openAtCommit}
                         onclick={openAtCommit}

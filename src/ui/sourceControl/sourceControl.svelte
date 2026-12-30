@@ -153,28 +153,35 @@
     });
 
     function getCommitActionDescription(sync: boolean): string {
-        const suffix = sync ? " and sync" : "";
         if (hasConflicts) {
-            return "Resolve conflicts before committing";
+            return t("Resolve conflicts before committing");
         }
         if (mergeInProgress && !hasChanges) {
-            return sync ? "Finish merge and sync" : "Finish merge";
+            return sync ? t("Finish merge and sync") : t("Finish merge");
         }
         if (!hasChanges) {
             return sync
-                ? "Sync (no changes to commit)"
-                : "No changes to commit";
+                ? t("Sync (no changes to commit)")
+                : t("No changes to commit");
         }
         if (sync) {
-            return "Commit all changes and sync";
+            return t("Commit all changes and sync");
         }
         if (stagedCount > 0) {
-            return `Commit ${stagedCount} staged ${stagedCount === 1 ? "file" : "files"}${suffix}`;
+            return stagedCount === 1
+                ? t("Commit {count} staged file", { count: stagedCount })
+                : t("Commit {count} staged files", { count: stagedCount });
         }
         if (!plugin.settings.autoStageOnEmptyIndex) {
-            return "Nothing staged — stage changes before committing";
+            return t("Nothing staged — stage changes before committing");
         }
-        return `Stage and commit all ${changedCount} changed ${changedCount === 1 ? "file" : "files"}${suffix}`;
+        return changedCount === 1
+            ? t("Stage and commit all {count} changed file", {
+                  count: changedCount,
+              })
+            : t("Stage and commit all {count} changed files", {
+                  count: changedCount,
+              });
     }
 
     function canCommit(mode: CommitMode): boolean {
@@ -246,21 +253,21 @@
         const menu = Menu.forEvent(event);
         menu.addItem((item) =>
             item
-                .setTitle("Commit staged")
+                .setTitle(t("Commit staged"))
                 .setIcon("git-commit")
                 .setDisabled(!canCommit("staged"))
                 .onClick(() => commit("staged"))
         );
         menu.addItem((item) =>
             item
-                .setTitle("Stage all and commit")
+                .setTitle(t("Stage all and commit"))
                 .setIcon("list-plus")
                 .setDisabled(!canCommit("all"))
                 .onClick(() => commit("all"))
         );
         menu.addItem((item) =>
             item
-                .setTitle("Amend staged")
+                .setTitle(t("Amend staged"))
                 .setIcon("git-commit")
                 .setDisabled(!canCommit("staged"))
                 .onClick(amendStaged)
@@ -268,7 +275,7 @@
         menu.addSeparator();
         menu.addItem((item) =>
             item
-                .setTitle("Commit staged and sync")
+                .setTitle(t("Commit staged and sync"))
                 .setIcon("arrow-up-circle")
                 .setDisabled(!canCommit("staged"))
                 .onClick(() => commitAndSync("staged"))
@@ -435,7 +442,7 @@
 >
     {#if repositoryMissing}
         <div class="repository-notice">
-            <p>No Git repository found.</p>
+            <p>{t("No Git repository found.")}</p>
             <div class="repository-actions">
                 <button
                     class="mod-cta"
@@ -443,14 +450,14 @@
                     onclick={() =>
                         runSetupAction(() => plugin.gitActions.createNewRepo())}
                 >
-                    Initialize repository
+                    {t("Initialize repository")}
                 </button>
                 <button
                     disabled={setupInProgress}
                     onclick={() =>
                         runSetupAction(() => plugin.gitActions.cloneNewRepo())}
                 >
-                    Clone repository
+                    {t("Clone repository")}
                 </button>
             </div>
         </div>
@@ -546,7 +553,9 @@
                     id="rebase-status"
                     class="clickable-icon nav-action-button rebase-status"
                     data-icon="git-branch"
-                    aria-label="Rebase in progress — select for help continuing or aborting in a terminal"
+                    aria-label={t(
+                        "Rebase in progress — select for help continuing or aborting in a terminal"
+                    )}
                     bind:this={buttons[12]}
                     onclick={() => plugin.openRebaseConflictHelp()}
                 ></div>
@@ -555,7 +564,7 @@
                     id="merge-status"
                     class="clickable-icon nav-action-button merge-status"
                     data-icon="git-merge"
-                    aria-label="Merge in progress — select for help"
+                    aria-label={t("Merge in progress — select for help")}
                     bind:this={buttons[11]}
                     onclick={() => plugin.openMergeConflictHelp()}
                 ></div>
@@ -608,7 +617,7 @@
                         </svg>
                     </div>
                     <div class="tree-item-inner nav-folder-title-content">
-                        Conflicts
+                        {t("Conflicts")}
                     </div>
                     <div class="git-tools">
                         <div class="files-count">
@@ -676,7 +685,7 @@
                             </svg>
                         </div>
                         <div class="tree-item-inner nav-folder-title-content">
-                            Staged Changes
+                            {t("Staged Changes")}
                         </div>
 
                         <div class="git-tools">
@@ -740,7 +749,7 @@
                             <div
                                 class="tree-item-inner nav-folder-title-content"
                             >
-                                Staged outside vault
+                                {t("Staged outside vault")}
                             </div>
                             <div class="git-tools">
                                 <div class="files-count">
@@ -756,7 +765,7 @@
                             <div
                                 class="tree-item-inner nav-folder-title-content"
                             >
-                                Conflicts outside vault
+                                {t("Conflicts outside vault")}
                             </div>
                             <div class="git-tools">
                                 <div class="files-count">
@@ -795,7 +804,7 @@
                         </div>
 
                         <div class="tree-item-inner nav-folder-title-content">
-                            Changes
+                            {t("Changes")}
                         </div>
                         <div class="git-tools">
                             <div class="buttons">
@@ -915,7 +924,7 @@
                             <div
                                 class="tree-item-inner nav-folder-title-content"
                             >
-                                Recently Pulled Files
+                                {t("Recently Pulled Files")}
                             </div>
 
                             <span class="tree-item-flair">
