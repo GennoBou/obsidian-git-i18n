@@ -284,10 +284,13 @@ export class SimpleGit extends GitManager {
                     const message =
                         error instanceof Error
                             ? error.message
-                            : "Unknown shell error";
+                            : t("Unknown shell error");
                     this.plugin.displayError(
                         new Error(
-                            `${message}. Using Obsidian's inherited environment for Git. You can disable Import shell environment in Git's Advanced settings.`
+                            t(
+                                "{message}. Using Obsidian's inherited environment for Git. You can disable Import shell environment in Git's Advanced settings.",
+                                { message }
+                            )
                         )
                     );
                 }

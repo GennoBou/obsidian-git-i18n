@@ -1,4 +1,5 @@
 import { Platform } from "obsidian";
+import { t } from "./i18n";
 import {
     DIFF_VIEW_CONFIG,
     READ_ONLY_FILE_VIEW_CONFIG,
@@ -47,11 +48,14 @@ export default class Tools {
 
             if (tooBigFiles.length > 0) {
                 this.plugin.displayError(
-                    `Aborted commit, because the following files are too big:\n- ${tooBigFiles
-                        .map((e) => e.vaultPath)
-                        .join(
-                            "\n- "
-                        )}\nPlease remove them or add to .gitignore.`
+                    t(
+                        "Aborted commit, because the following files are too big:\n- {files}\nPlease remove them or add to .gitignore.",
+                        {
+                            files: tooBigFiles
+                                .map((e) => e.vaultPath)
+                                .join("\n- "),
+                        }
+                    )
                 );
 
                 return true;

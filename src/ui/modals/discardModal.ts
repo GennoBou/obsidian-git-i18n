@@ -51,28 +51,41 @@ export class DiscardModal extends Modal {
             }
         }
         titleEl.setText(
-            `${this.discardCount == 0 ? "Delete" : "Discard"} ${titlePart}`
+            this.discardCount == 0
+                ? titlePart
+                    ? t("Delete {target}", { target: titlePart })
+                    : t("Delete")
+                : titlePart
+                  ? t("Discard {target}", { target: titlePart })
+                  : t("Discard")
         );
         if (this.deleteCount > 0) {
-            contentEl
-                .createEl("p")
-                .setText(
-                    t("Are you sure you want to...#f35dd8", { count: this.deleteCount })
-                );
+            contentEl.createEl("p").setText(
+                t("Are you sure you want to...#f35dd8", {
+                    count: this.deleteCount,
+                })
+            );
         }
         if (this.discardCount > 0) {
-            contentEl
-                .createEl("p")
-                .setText(
-                    t("Are you sure you want to...#8ca6c9", { count: this.discardCount })
-                );
+            contentEl.createEl("p").setText(
+                t("Are you sure you want to...#8ca6c9", {
+                    count: this.discardCount,
+                })
+            );
         }
         const div = contentEl.createDiv({ cls: "modal-button-container" });
 
         if (this.deleteCount > 0) {
             const discardAndDelete = div.createEl("button", {
                 cls: "mod-warning",
-                text: this.discardCount > 0 ? t("Discard all {count} files", { count: sum }) : t("Delete all {count} files", { count: sum }),
+                text:
+                    this.discardCount > 0
+                        ? sum === 1
+                            ? t("Discard all {count} file", { count: sum })
+                            : t("Discard all {count} files", { count: sum })
+                        : sum === 1
+                          ? t("Delete all {count} file", { count: sum })
+                          : t("Delete all {count} files", { count: sum }),
             });
             discardAndDelete.addEventListener("click", () => {
                 this.select("delete");
@@ -85,7 +98,14 @@ export class DiscardModal extends Modal {
         if (this.discardCount > 0) {
             const discard = div.createEl("button", {
                 cls: "mod-warning",
-                text: t("Discard all {count} tracked files", { count: this.discardCount }),
+                text:
+                    this.discardCount === 1
+                        ? t("Discard all {count} tracked file", {
+                              count: this.discardCount,
+                          })
+                        : t("Discard all {count} tracked files", {
+                              count: this.discardCount,
+                          }),
             });
             discard.addEventListener("click", () => {
                 this.select("discard");

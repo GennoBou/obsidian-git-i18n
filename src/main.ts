@@ -393,7 +393,7 @@ export default class ObsidianGit extends Plugin {
 
         if (source == "file-explorer-context-menu") {
             menu.addItem((item) => {
-                item.setTitle(`Git: Stage`)
+                item.setTitle(t("Git: Stage"))
                     .setIcon("plus-circle")
                     .setSection("action")
                     .onClick((_) => {
@@ -412,7 +412,7 @@ export default class ObsidianGit extends Plugin {
                     });
             });
             menu.addItem((item) => {
-                item.setTitle(`Git: Unstage`)
+                item.setTitle(t("Git: Unstage"))
                     .setIcon("minus-circle")
                     .setSection("action")
                     .onClick((_) => {
@@ -431,7 +431,7 @@ export default class ObsidianGit extends Plugin {
                     });
             });
             menu.addItem((item) => {
-                item.setTitle(`Git: Add to .gitignore`)
+                item.setTitle(t("Git: Add to .gitignore"))
                     .setIcon("file-x")
                     .setSection("action")
                     .onClick((_) => {
@@ -447,7 +447,7 @@ export default class ObsidianGit extends Plugin {
 
         if (source == "git-source-control") {
             menu.addItem((item) => {
-                item.setTitle(`Git: Add to .gitignore`)
+                item.setTitle(t("Git: Add to .gitignore"))
                     .setIcon("file-x")
                     .setSection("action")
                     .onClick((_) => {
@@ -465,7 +465,7 @@ export default class ObsidianGit extends Plugin {
                 gitManager instanceof FileSystemAdapter
             ) {
                 menu.addItem((item) => {
-                    item.setTitle("Open in default app")
+                    item.setTitle(t("Open in default app"))
                         .setIcon("arrow-up-right")
                         .setSection("action")
                         .onClick((_) => {
@@ -473,7 +473,7 @@ export default class ObsidianGit extends Plugin {
                         });
                 });
                 menu.addItem((item) => {
-                    item.setTitle("Show in system explorer")
+                    item.setTitle(t("Show in system explorer"))
                         .setIcon("arrow-up-right")
                         .setSection("action")
                         .onClick((_) => {
@@ -622,7 +622,13 @@ export default class ObsidianGit extends Plugin {
             switch (result) {
                 case "missing-git":
                     this.displayError(
-                        `Cannot run git command. Trying to run: '${this.localStorage.getGitPath() || "git"}' .`
+                        t(
+                            "Cannot run git command. Trying to run: '{gitPath}' .",
+                            {
+                                gitPath:
+                                    this.localStorage.getGitPath() || "git",
+                            }
+                        )
                     );
                     break;
                 case "missing-repo":
@@ -720,7 +726,7 @@ export default class ObsidianGit extends Plugin {
             const manager = this.gitManager;
             if (!(manager instanceof SimpleGit)) {
                 throw new Error(
-                    "Reloading native Git is only supported on desktop"
+                    t("Reloading native Git is only supported on desktop")
                 );
             }
             await manager.setGitInstance(false, true);
@@ -741,8 +747,12 @@ export default class ObsidianGit extends Plugin {
             if (result !== "valid") {
                 throw new Error(
                     result === "missing-git"
-                        ? "Cannot run Git with the configured environment. Check Git's Advanced settings and reload."
-                        : "Cannot find a Git repository at the configured location."
+                        ? t(
+                              "Cannot run Git with the configured environment. Check Git's Advanced settings and reload."
+                          )
+                        : t(
+                              "Cannot find a Git repository at the configured location."
+                          )
                 );
             }
             this.gitReady = true;
@@ -776,11 +786,17 @@ export default class ObsidianGit extends Plugin {
     handleConflict(conflictedFiles: readonly string[]): void {
         const count = conflictedFiles.length;
         this.displayError(
-            count > 0
-                ? `Merge conflict in ${count} ${
-                      count == 1 ? "file" : "files"
-                  }. Resolve conflicts and commit manually.`
-                : "Merge conflict. Resolve conflicts and commit manually."
+            count === 0
+                ? t("Merge conflict. Resolve conflicts and commit manually.")
+                : count === 1
+                  ? t(
+                        "Merge conflict in {count} file. Resolve conflicts and commit manually.",
+                        { count }
+                    )
+                  : t(
+                        "Merge conflict in {count} files. Resolve conflicts and commit manually.",
+                        { count }
+                    )
         );
     }
 
@@ -846,7 +862,9 @@ export default class ObsidianGit extends Plugin {
     handleNoNetworkError(_: NoNetworkError): void {
         if (!this.state.offlineMode) {
             this.displayError(
-                "Git: Going into offline mode. Future network errors will no longer be displayed.",
+                t(
+                    "Git: Going into offline mode. Future network errors will no longer be displayed."
+                ),
                 2000
             );
         } else {
@@ -864,7 +882,8 @@ export default class ObsidianGit extends Plugin {
         if (!this.settings.disablePopups) {
             if (
                 !this.settings.disablePopupsForNoChanges ||
-                !message.startsWith("No changes")
+                (!message.startsWith("No changes") &&
+                    message !== t("No changes to commit"))
             ) {
                 new Notice(message, 5 * 1000);
             }
